@@ -894,4 +894,4 @@ def tab_briefing() -> None:
     label = "Regenerate Briefing" if st.session_state.briefing else "Generate Briefing"
     if st.button(label, key="gen_brief"):
         if ready():
-            with st.spinner("Reading your sources
+            with st.spinner("Reading your sources..."):
