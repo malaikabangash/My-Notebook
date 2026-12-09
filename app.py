@@ -895,3 +895,286 @@ def tab_briefing() -> None:
     if st.button(label, key="gen_brief"):
         if ready():
             with st.spinner("Reading your sources..."):
+              try:
+                    st.session_state.briefing = generate_briefing()
+                except LLMError as exc:
+                    st.error(str(exc))
+
+    b = st.session_state.briefing
+    if not b:
+        return
+
+    if b["summary"]:
+        st.markdown(
+            f'<div class="card"><div class="section-label">Executive Summary</div>'
+            f'<p class="lede">{esc(b["summary"])}</p></div>',
+            unsafe_allow_html=True,
+        )
+    if b["takeaways"]:
+        items = "".join(
+            f"<li>{('<strong>' + esc(t['lead']) + '</strong> ') if t['lead'] else ''}{esc(t['detail'])}</li>"
+            for t in b["takeaways"]
+        )
+        st.markdown(
+            f'<div class="card"><div class="section-label">Key Takeaways &amp; Core Concepts</div>'
+            f'<ul class="takeaways">{items}</ul></div>',
+            unsafe_allow_html=True,
+        )
+    if b["glossary"]:
+        items = "".join(
+            f'<div class="gl-item"><span class="gl-term">{esc(g["term"])}</span>'
+            f'<span class="gl-def">{esc(g["definition"])}</span></div>'
+            for g in b["glossary"]
+        )
+        st.markdown(
+            f'<div class="card"><div class="section-label">Glossary of Important Terms</div>'
+            f'<div class="glossary">{items}</div></div>',
+            unsafe_allow_html=True,
+        )
+    if b["followups"]:
+        st.markdown('<div class="section-label">Suggested Follow-Up Questions</div>', unsafe_allow_html=True)
+        st.caption("Click a question — the answer lands in the Source Chat tab.")
+        for i, q in enumerate(b["followups"]):
+            st.button(q, key=f"fu_{i}", on_click=ask_followup, args=(q,))
+    st.download_button(
+        "Download briefing (.md)",
+        data=briefing_markdown(b),
+        file_name="study-briefing.md",
+        mime="text/markdown",
+        key="dl_brief",
+    )
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Tab 2 — Flashcards
+# ──────────────────────────────────────────────────────────────────────────────
+def tab_flashcards() -> None:
+    st.markdown(
+        '<div class="tab-intro">Flip through cards drawn from your sources.</div>',
+        unsafe_allow_html=True,
+    )
+    count = st.select_slider("Number of cards", options=[5, 10, 15], value=10, key="card_count")
+    label = "Regenerate Flashcards" if st.session_state.cards else "Generate Flashcards"
+    if st.button(label, key="gen_cards"):
+        if ready():
+            with st.spinner("Writing your flashcards…"):
+                try:
+                    st.session_state.cards = generate_flashcards(count)
+                    st.session_state.card_idx = 0
+                    st.session_state.card_flipped = False
+                except LLMError as exc:
+                    st.error(str(exc))
+
+    cards = st.session_state.cards
+    if not cards:
+        return
+    n = len(cards)
+    idx = min(st.session_state.card_idx, n - 1)
+    flipped = st.session_state.card_flipped
+    card = cards[idx]
+
+    st.markdown(
+        f'<div class="progress-row"><span>Card {idx + 1} of {n}</span>'
+        f'<span>{"Answer" if flipped else "Question"}</span></div>'
+        f'<div class="bar"><div style="width:{(idx + 1) / n * 100:.0f}%"></div></div>',
+        unsafe_allow_html=True,
+    )
+    side = "back" if flipped else "front"
+    tag = "Answer" if flipped else "Term / Question"
+    text = card["back"] if flipped else card["front"]
+    st.markdown(
+        f'<div class="flash flash-{side}"><div class="flash-tag">{tag}</div>'
+        f'<div class="flash-text">{esc(text)}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.button("← Previous", key="card_prev", on_click=card_prev)
+    c2.button("Flip Card", key="card_flip", on_click=card_flip)
+    c3.button("Next →", key="card_next", on_click=card_next)
+    c4.button("Shuffle Deck", key="card_shuffle", on_click=card_shuffle)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Tab 3 — Practice Quiz
+# ──────────────────────────────────────────────────────────────────────────────
+def render_quiz_form() -> None:
+    quiz, qid = st.session_state.quiz, st.session_state.quiz_id
+    with st.form(f"quiz_form_{qid}"):
+        for i, q in enumerate(quiz):
+            st.markdown(f'<div class="q-num">Question {i + 1} of {len(quiz)}</div>', unsafe_allow_html=True)
+            st.radio(q["question"], q["options"], index=None, key=f"quiz_{qid}_q_{i}")
+        st.form_submit_button("Submit Quiz", on_click=submit_quiz)
+
+
+def render_quiz_results() -> None:
+    quiz, answers = st.session_state.quiz, st.session_state.quiz_answers
+    score = sum(1 for i, q in enumerate(quiz) if answers.get(i) == q["answer"])
+    pct = round(100 * score / len(quiz))
+    if pct >= 90:
+        msg = "Outstanding command of the material."
+    elif pct >= 70:
+        msg = "Strong work — a little polish and you're there."
+    elif pct >= 50:
+        msg = "A solid foundation — review the explanations below."
+    else:
+        msg = "Worth another pass — the explanations below will help."
+    st.markdown(
+        f'<div class="score"><div class="score-num">{score} / {len(quiz)} — {pct}%</div>'
+        f'<div class="score-msg">{msg}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    for i, q in enumerate(quiz):
+        chosen = answers.get(i)
+        right = chosen == q["answer"]
+        opts_html = ""
+        for opt in q["options"]:
+            cls, tag = "", ""
+            if opt == q["answer"]:
+                cls, tag = "correct", "<small>✓ Correct</small>"
+            elif opt == chosen:
+                cls, tag = "wrong", "<small>Your answer</small>"
+            opts_html += f'<div class="opt {cls}">{tag}{esc(opt)}</div>'
+        if chosen is None:
+            opts_html += '<div class="src-meta">You skipped this question.</div>'
+        st.markdown(
+            f'<div class="qcard {"right" if right else "miss"}">'
+            f'<div class="q-num" style="margin-top:0">Question {i + 1}</div>'
+            f'<div class="qtext">{esc(q["question"])}</div>{opts_html}'
+            f'<div class="explain"><strong>Why:</strong> {esc(q["explanation"])}</div></div>',
+            unsafe_allow_html=True,
+        )
+
+    c1, c2, _ = st.columns([1, 1, 2])
+    c1.button("Retake This Quiz", key="quiz_retake", on_click=retake_quiz)
+    c2.button("Generate New Quiz", key="quiz_new", on_click=new_quiz)
+
+
+def tab_quiz() -> None:
+    st.markdown(
+        '<div class="tab-intro">Test yourself, then review every explanation.</div>',
+        unsafe_allow_html=True,
+    )
+    if not st.session_state.quiz:
+        c1, c2 = st.columns(2)
+        difficulty = c1.selectbox("Difficulty", ["Foundational", "Intermediate", "Exam-Level"], index=1, key="quiz_diff")
+        count = c2.radio("Questions", [5, 10], horizontal=True, key="quiz_count")
+        if st.button("Generate Quiz", key="gen_quiz"):
+            if ready():
+                with st.spinner("Drafting your questions…"):
+                    try:
+                        st.session_state.quiz = generate_quiz(count, difficulty)
+                        st.session_state.quiz_id += 1
+                        st.session_state.quiz_submitted = False
+                        st.session_state.quiz_answers = {}
+                        st.rerun()
+                    except LLMError as exc:
+                        st.error(str(exc))
+        return
+
+    if st.session_state.quiz_submitted:
+        render_quiz_results()
+    else:
+        render_quiz_form()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Tab 4 — Source Chat
+# ──────────────────────────────────────────────────────────────────────────────
+def process_pending_question() -> None:
+    """Answer a follow-up clicked in the briefing, regardless of the active tab."""
+    question = st.session_state.pending_question
+    if not question:
+        return
+    st.session_state.pending_question = None
+    if not ready():
+        return
+    with st.spinner("Searching your sources…"):
+        try:
+            answer = answer_question(question)
+        except LLMError as exc:
+            st.error(str(exc))
+            return
+    st.session_state.messages += [
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": answer},
+    ]
+    st.toast("Answer added to the Source Chat tab.")
+
+
+def tab_chat() -> None:
+    st.markdown(
+        '<div class="tab-intro">Answers come only from your sources, with quotes where possible.</div>',
+        unsafe_allow_html=True,
+    )
+    if not st.session_state.sources:
+        st.info("Add a source in the sidebar to start chatting.")
+
+    for m in st.session_state.messages:
+        with st.chat_message(m["role"]):
+            st.markdown(m["content"])
+
+    prompt = st.chat_input("Ask anything about your sources…", key="chat_box")
+    if prompt:
+        if not ready():
+            return
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking…"):
+                try:
+                    answer = answer_question(prompt)
+                except LLMError as exc:
+                    st.error(str(exc))
+                    return
+            st.markdown(answer)
+        st.session_state.messages += [
+            {"role": "user", "content": prompt},
+            {"role": "assistant", "content": answer},
+        ]
+
+    if st.session_state.messages:
+        st.button("Clear chat", key="clear_chat_btn", on_click=clear_chat)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Main layout
+# ──────────────────────────────────────────────────────────────────────────────
+render_sidebar()
+
+st.markdown(
+    '<div class="hero"><div class="eyebrow">Study Studio</div>'
+    '<div class="hero-title">My Notebook</div>'
+    '<div class="hero-sub">Turn notes and lectures into briefings, flashcards and quizzes — '
+    "then ask your sources anything.</div></div>",
+    unsafe_allow_html=True,
+)
+
+_sources = st.session_state.sources
+if _sources:
+    badges = "".join(
+        f'<span class="badge">{"▶" if s["kind"] == "YouTube" else "✎"} {esc(s["title"][:40])}</span>'
+        for s in _sources
+    )
+    st.markdown(badges, unsafe_allow_html=True)
+else:
+    st.markdown(
+        '<div class="card empty"><div class="section-label">Getting started</div>'
+        '<p class="lede">Paste notes or a YouTube link in the sidebar to begin.</p></div>',
+        unsafe_allow_html=True,
+    )
+
+process_pending_question()
+
+tab1, tab2, tab3, tab4 = st.tabs(
+    ["Overview & Briefing", "Interactive Flashcards", "Practice Quiz", "Source Chat (Q&A)"]
+)
+with tab1:
+    tab_briefing()
+with tab2:
+    tab_flashcards()
+with tab3:
+    tab_quiz()
+with tab4:
+    tab_chat()
