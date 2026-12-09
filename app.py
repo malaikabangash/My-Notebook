@@ -376,7 +376,7 @@ def fetch_transcript(video_id: str) -> str:
         first = next(iter(api.list(video_id)))
         fetched = first.fetch()
     text = " ".join(snippet.text for snippet in fetched)
-    text = re.sub(r"[(?:music|applause|laughter)]", " ", text, flags=re.I)
+    text = re.sub(r"\[(?:music|applause|laughter)\]", " ", text, flags=re.I)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -789,26 +789,15 @@ def render_sidebar() -> None:
 
         if mode == "Paste notes":
             with st.form("notes_form", clear_on_submit=True):
-                title = st.text_input(
-                    "Title",
-                    placeholder="e.g. Lecture 4 — Network Security",
-                )
-                body = st.text_area(
-                    "Notes",
-                    height=180,
-                    placeholder="Paste lecture notes, an article, or study material here…",
-                )
+                title = st.text_input("Title", placeholder="e.g. Lecture 4 — Network Security")
+                body = st.text_area("Notes", height=180, placeholder="Paste lecture notes, an article, or study material…")
                 submitted = st.form_submit_button("Add notes")
             if submitted:
-                cleaned_body = body.strip()
-                if not cleaned_body:
-                    st.warning("No text detected in Notes — paste or type your material, then click Add notes.")
-                elif word_count(cleaned_body) < 5:
-                    st.warning("Please enter at least 5 words so there is enough context to study.")
+                if not body.strip():
+                    st.warning("Please paste some text first.")
                 else:
-                    clean_title = title.strip() or f"Notes {st.session_state.src_counter + 1}"
-                    add_source("Notes", clean_title, cleaned_body)
-                    st.success(f'Added "{clean_title}" ({word_count(cleaned_body):,} words).')
+                    add_source("Notes", title.strip() or f"Notes {st.session_state.src_counter + 1}", body.strip())
+                    st.toast("Notes added to your workspace.")
         else:
             with st.form("yt_form", clear_on_submit=True):
                 url = st.text_input("YouTube URL", placeholder="https://www.youtube.com/watch?v=…")
@@ -894,8 +883,8 @@ def tab_briefing() -> None:
     label = "Regenerate Briefing" if st.session_state.briefing else "Generate Briefing"
     if st.button(label, key="gen_brief"):
         if ready():
-            with st.spinner("Reading your sources..."):
-              try:
+            with st.spinner("Reading your sources…"):
+                try:
                     st.session_state.briefing = generate_briefing()
                 except LLMError as exc:
                     st.error(str(exc))
