@@ -1,0 +1,51 @@
+# My Notebook — a NotebookLM-style Study Studio
+
+Paste notes or a YouTube link, then generate a briefing, flashcards and quizzes, or chat with your sources.
+Answers are grounded only in what you add.
+
+## Features
+- **Sources:** pasted notes + YouTube transcripts (watch, youtu.be and shorts links), combined into one context
+- **Overview & Briefing:** summary, key takeaways, glossary, clickable follow-up questions
+- **Flashcards:** 5 / 10 / 15 cards, flip, previous / next, shuffle
+- **Practice Quiz:** 3 difficulty levels, 5 or 10 questions, score + per-question explanations
+- **Source Chat:** answers only from your sources, with quotes; says so when something isn't covered
+- **Any OpenAI-compatible provider:** Groq (default), OpenAI, OpenRouter, or a custom base URL
+
+## Project structure
+```
+my-notebook/
+├── app.py
+├── requirements.txt
+├── .gitignore
+└── README.md
+```
+
+## Run locally
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+Open the sidebar, choose a provider, and paste your API key.
+(A free Groq key works well: https://console.groq.com/keys)
+
+## Deploy to Streamlit Community Cloud
+1. **Create a GitHub repo** (public or private) and upload `app.py`, `requirements.txt`, `.gitignore`
+   and `README.md` (on GitHub: *Add file → Upload files*).
+2. **Sign in** at https://share.streamlit.io with GitHub and click **Create app**.
+3. **Pick** your repo, branch `main`, and main file `app.py`.
+4. *(Optional but recommended)* Under **Advanced settings → Secrets**, add:
+   ```toml
+   API_KEY = "your-api-key-here"
+   # Optional:
+   # PROVIDER = "Groq"      # Groq | OpenAI | OpenRouter | Custom (OpenAI-compatible)
+   # MODEL = "llama-3.3-70b-versatile"
+   # BASE_URL = "https://your-provider.com/v1"   # only for a custom provider
+   ```
+   Then click **Deploy**. Never commit real keys to GitHub.
+
+## Notes
+- **Rate limits:** free tiers cap tokens per minute. If you see rate-limit or "too large" errors,
+  lower *Max source characters* in the sidebar.
+- **YouTube on cloud hosting:** YouTube sometimes blocks transcript requests from shared cloud IPs.
+  If that happens, copy the transcript from YouTube and paste it under *Paste notes*. It works the same.
+- Videos without captions can't be fetched.
